@@ -23,10 +23,9 @@ body { margin: 0; min-width: 300px; }
 .brand-icon i:nth-child(2) { opacity: .58; }
 .bench-link { color: #e0e6ff; font-size: .9rem; text-underline-offset: 4px; }
 main { padding-block: 32px 44px; }
-.intro { margin-bottom: 26px; }
+.intro { margin-bottom: 26px; text-align: center; }
 h1, h2, p, figure, dl, dd { margin: 0; }
 h1 { font-size: clamp(2rem, 4vw, 3rem); line-height: 1.08; letter-spacing: -.047em; }
-.intro p { color: var(--muted); margin-top: 9px; line-height: 1.45; }
 .lab { display: grid; grid-template-columns: 310px minmax(0, 1fr); gap: 22px; align-items: start; }
 .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 17px; box-shadow: 0 9px 25px #273e6a0a; }
 .controls, .comparison, .performance { padding: 22px; }
