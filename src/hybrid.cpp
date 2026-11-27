@@ -131,22 +131,36 @@ int runHybrid(const Options& options, int& argc, char**& argv) {
         return 1;
     }
 
+    const double scatterStart = MPI_Wtime();
     MPI_Scatterv(original.pixels.data(), layout.counts.data(), layout.displacements.data(),
                  MPI_UNSIGNED_CHAR, localInput.data() + width, layout.counts[rank],
                  MPI_UNSIGNED_CHAR, 0, MPI_COMM_WORLD);
+    const double haloStart = MPI_Wtime();
     exchangeHalos(localInput.data(), width, ownedRows, rank, ranks);
+    const double filterStart = MPI_Wtime();
     const int actualThreads = filterRows(localInput.data(), width, ownedRows + 2, 1,
                                          ownedRows, localOutput.data(), options.filter,
                                          options.threads, true);
+    const double gatherStart = MPI_Wtime();
     MPI_Gatherv(localOutput.data(), layout.counts[rank], MPI_UNSIGNED_CHAR,
                 result.pixels.data(), layout.counts.data(), layout.displacements.data(),
                 MPI_UNSIGNED_CHAR, 0, MPI_COMM_WORLD);
-    const double elapsed = MPI_Wtime() - start;
+    const double finish = MPI_Wtime();
 
-    double wallTime = 0;
+    // Use one rank's complete timeline so the stages add up to the reported total.
+    struct {
+        double seconds;
+        int rank;
+    } localTime{finish - start, rank}, longestTime{};
+    MPI_Allreduce(&localTime, &longestTime, 1, MPI_DOUBLE_INT, MPI_MAXLOC, MPI_COMM_WORLD);
+    HybridTiming timing{longestTime.rank, {
+        scatterStart - start, haloStart - scatterStart, filterStart - haloStart,
+        gatherStart - filterStart, finish - gatherStart,
+    }};
+    MPI_Bcast(timing.phaseSeconds.data(), static_cast<int>(timing.phaseSeconds.size()),
+              MPI_DOUBLE, timing.rank, MPI_COMM_WORLD);
     int minThreads = 0;
     int maxThreads = 0;
-    MPI_Reduce(&elapsed, &wallTime, 1, MPI_DOUBLE, MPI_MAX, 0, MPI_COMM_WORLD);
     MPI_Reduce(&actualThreads, &minThreads, 1, MPI_INT, MPI_MIN, 0, MPI_COMM_WORLD);
     MPI_Reduce(&actualThreads, &maxThreads, 1, MPI_INT, MPI_MAX, 0, MPI_COMM_WORLD);
 
@@ -155,7 +169,7 @@ int runHybrid(const Options& options, int& argc, char**& argv) {
             if (!options.output.empty()) {
                 savePgm(options.output, result);
             }
-            printTiming(options, result, wallTime, ranks, minThreads, maxThreads);
+            printTiming(options, result, longestTime.seconds, ranks, minThreads, maxThreads, &timing);
         } catch (const std::exception& error) {
             std::cerr << "Error: " << error.what() << '\n';
             failed = 1;

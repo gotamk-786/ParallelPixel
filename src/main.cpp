@@ -88,14 +88,22 @@ int runSequential(const Options& options) {
 }  // namespace
 
 void printTiming(const Options& options, const Image& output, double seconds,
-                 int ranks, int minThreads, int maxThreads) {
+                 int ranks, int minThreads, int maxThreads, const HybridTiming* hybridTiming) {
     std::cout << std::setprecision(12)
               << "{\"mode\":\"" << (options.hybrid ? "hybrid" : "sequential")
               << "\",\"filter\":\"" << options.filterName
               << "\",\"width\":" << output.width << ",\"height\":" << output.height
               << ",\"ranks\":" << ranks << ",\"threads_min\":" << minThreads
               << ",\"threads_max\":" << maxThreads
-              << ",\"scope\":\"in_memory\",\"elapsed_sec\":" << seconds << "}\n";
+              << ",\"scope\":\"in_memory\",\"elapsed_sec\":" << seconds;
+    if (hybridTiming) {
+        const auto& [setup, scatter, halo, filter, gather] = hybridTiming->phaseSeconds;
+        std::cout << ",\"phase_rank\":" << hybridTiming->rank
+                  << ",\"phases_sec\":{\"setup\":" << setup << ",\"scatter\":" << scatter
+                  << ",\"halo\":" << halo << ",\"filter\":" << filter
+                  << ",\"gather\":" << gather << "}";
+    }
+    std::cout << "}\n";
 }
 
 int main(int argc, char** argv) {

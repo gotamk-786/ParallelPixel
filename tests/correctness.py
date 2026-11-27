@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import math
 import os
 from pathlib import Path
 import subprocess
@@ -57,6 +58,12 @@ class Correctness(unittest.TestCase):
         self.assertEqual(met["ranks"], ranks or 1)
         self.assertEqual(met["threads_min"], threads)
         self.assertEqual(met["threads_max"], threads)
+        if ranks is not None:
+            self.assertIn(met["phase_rank"], range(ranks))
+            phases = met["phases_sec"]
+            self.assertEqual(set(phases), {"setup", "scatter", "halo", "filter", "gather"})
+            self.assertTrue(all(math.isfinite(value) and value >= 0 for value in phases.values()))
+            self.assertTrue(math.isclose(sum(phases.values()), met["elapsed_sec"], rel_tol=1e-9))
         return dest.read_bytes()
 
     def test_filters_and_rank_boundaries(self):

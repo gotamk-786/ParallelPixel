@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Compare sequential and MPI + OpenMP image processing on your own photo.">
+  <title>ParallelPixel · Image Processing Lab</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="frame topbar-inner">
+      <a class="brand" href="/" aria-label="ParallelPixel home">
+        <span class="brand-icon" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+        ParallelPixel
+      </a>
+      <a class="bench-link" href="/benchmarks/speedup.png" target="_blank" rel="noopener">Benchmark speedup</a>
+    </div>
+  </header>
+
+  <main class="frame">
+    <section class="intro">
+      <h1>Image processing lab</h1>
+      <p>Apply a filter and compare sequential C++ with MPI + OpenMP.</p>
+    </section>
+
+    <div class="lab">
+      <form id="controls" class="panel controls">
+        <h2>Experiment</h2>
+
+        <div class="control-group">
+          <label class="field-label" for="upload">Input image</label>
+          <label class="drop" for="upload" id="drop">
+            <span class="upload-icon" aria-hidden="true">＋</span>
+            <strong>Upload or drop a photo</strong>
+            <span>JPG or PNG · up to 16 MiB</span>
+          </label>
+          <input id="upload" class="visually-hidden" type="file" accept=".jpg,.jpeg,.png,image/jpeg,image/png">
+          <div class="source-row">
+            <span id="filename" title="Selected image">Loading sample…</span>
+          </div>
+          <div class="demo-picker">
+            <label class="field-label" for="sample">Demo images</label>
+            <select id="sample">
+              <option value="">Choose a demo image</option>
+              <option value="/samples/astronaut.png" data-title="Astronaut portrait" data-filter="blur" selected>Astronaut portrait · Blur</option>
+              <option value="/samples/brick.png" data-title="Brick wall" data-filter="edge">Brick wall · Edge detection</option>
+              <option value="/samples/rocket.jpg" data-title="Rocket launch" data-filter="sharpen">Rocket launch · Sharpen</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <label class="field-label" for="filter">Filter</label>
+          <select id="filter">
+            <option value="blur">Blur</option>
+            <option value="edge">Edge detection</option>
+            <option value="sharpen">Sharpen</option>
+          </select>
+          <p id="filter-detail" class="hint">Smooths details by averaging neighboring pixels.</p>
+        </div>
+
+        <div class="control-group">
+          <div class="worker-grid">
+            <div>
+              <label class="field-label" for="ranks">MPI ranks</label>
+              <select id="ranks"><option>1</option><option selected>2</option><option>4</option></select>
+            </div>
+            <div>
+              <label class="field-label" for="threads">Threads per rank</label>
+              <select id="threads"><option>1</option><option selected>2</option><option>4</option></select>
+            </div>
+          </div>
+          <p class="hint workers" id="worker-note">4 requested workers</p>
+        </div>
+
+        <button id="run" class="run" type="submit" disabled>Run comparison</button>
+        <button id="benchmark-run" class="run secondary-run" type="submit" disabled>Run 5-trial benchmark</button>
+        <p class="hint benchmark-note">Tests 1 × 2, 2 × 1 and 2 × 2 ranks × threads.</p>
+        <p id="status" class="status" role="status" aria-live="polite" hidden></p>
+      </form>
+
+      <section class="workspace" aria-labelledby="comparison-title">
+        <div class="panel comparison">
+          <div class="section-head">
+            <div>
+              <h2 id="comparison-title">Image comparison</h2>
+              <p>Both modes process the same grayscale input.</p>
+            </div>
+            <output class="match" id="match" hidden></output>
+          </div>
+          <div class="previews">
+            <figure class="preview">
+              <figcaption><strong>Original</strong><span id="original-size"></span></figcaption>
+              <div class="canvas">
+                <img id="original" alt="Selected original image" hidden>
+                <p id="original-empty">Upload a photo or choose a demo image.</p>
+              </div>
+            </figure>
+            <figure class="preview">
+              <figcaption><strong>Processed</strong><span id="output-filter"></span></figcaption>
+              <div class="canvas">
+                <img id="processed" alt="Filtered grayscale image" hidden>
+                <p id="output-empty">Run a comparison to see the result.</p>
+              </div>
+            </figure>
+          </div>
+          <div class="preview-actions" id="preview-actions" hidden>
+            <div class="view-switch" aria-label="Processed output mode">
+              <button type="button" data-mode="hybrid" aria-pressed="true">Hybrid</button>
+              <button type="button" data-mode="sequential" aria-pressed="false">Sequential</button>
+            </div>
+            <a id="download" class="text-button" download="parallelpixel-hybrid.png">Download PNG</a>
+          </div>
+        </div>
+
+        <section class="panel performance" aria-labelledby="performance-title">
+          <div class="section-head">
+            <h2 id="performance-title">Performance</h2>
+            <span class="hint">Single run · In-memory time</span>
+          </div>
+          <dl class="metrics">
+            <div><dt>Sequential</dt><dd id="sequential-time">—</dd><dd class="metric-note">1 process · 1 thread</dd></div>
+            <div><dt>Hybrid</dt><dd id="hybrid-time">—</dd><dd class="metric-note" id="hybrid-workers">MPI + OpenMP</dd></div>
+            <div><dt>Speedup</dt><dd id="speedup">—</dd><dd class="metric-note" id="speedup-note">Sequential time ÷ hybrid time</dd></div>
+          </dl>
+        </section>
+        <section id="timing-results" class="panel performance" aria-labelledby="timing-title" hidden>
+          <div class="section-head">
+            <div>
+              <h2 id="timing-title">Hybrid timing breakdown</h2>
+              <p id="timing-summary"></p>
+            </div>
+          </div>
+          <dl id="timing-phases"></dl>
+          <p class="hint">MPI stages can include time waiting for other ranks. Image loading and saving are outside this measurement.</p>
+        </section>
+        <section id="benchmark-results" class="panel performance" aria-labelledby="benchmark-title" hidden>
+          <div class="section-head">
+            <div>
+              <h2 id="benchmark-title">Benchmark results</h2>
+              <p id="benchmark-summary"></p>
+            </div>
+          </div>
+          <div class="table-scroll">
+            <table>
+              <thead><tr><th scope="col">Ranks × Threads</th><th scope="col">Median</th><th scope="col">Speedup</th><th scope="col">Efficiency</th><th scope="col">Output check</th></tr></thead>
+              <tbody id="benchmark-rows"></tbody>
+            </table>
+          </div>
+          <p class="hint benchmark-note">Each configuration gets one warmup with an exact output check. The median uses five timed runs. Efficiency divides speedup by requested workers.</p>
+        </section>
+        <section id="partition-results" class="panel performance" aria-labelledby="partition-title" hidden>
+          <div class="section-head">
+            <div>
+              <h2 id="partition-title">MPI row partition</h2>
+              <p id="partition-summary"></p>
+            </div>
+          </div>
+          <div class="partition-layout">
+            <div id="partition-map" aria-hidden="true"></div>
+            <div>
+              <ul id="partition-legend"></ul>
+              <p id="partition-note" class="hint"></p>
+            </div>
+          </div>
+        </section>
+      </section>
+    </div>
+  </main>
+</body>
+</html>
